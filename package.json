@@ -1,0 +1,8 @@
+{
+  "name": "vfx-studio-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser-based 2D/3D VFX editor starter",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
