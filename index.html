@@ -2,189 +2,186 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Auto Rigging Studio</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auto Rigging Studio</title>
+  <link rel="stylesheet" href="styles.css">
 
-    <script type="importmap">
-    {
-        "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
-        }
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
     }
-    </script>
+  }
+  </script>
 </head>
+
 <body>
+  <header class="topbar">
+    <div class="brand">🦴 AUTO RIGGING STUDIO</div>
 
-<header class="topbar">
-    <div class="brand">AUTO <b>RIGGING STUDIO</b></div>
+    <button id="openModel" class="primary">＋ Import Model</button>
+    <input id="modelFile" type="file" accept=".glb,.gltf,.fbx,.obj" hidden>
 
-    <div class="actions">
-        <button id="openModel" class="primary">Import Model</button>
-        <input id="modelFile" type="file"
-            accept=".glb,.gltf,.fbx,.obj" hidden>
+    <button id="autoRig">Auto Rig</button>
+    <button id="advancedRig" class="advanced">Advanced Film Rig</button>
+    <button id="editBones">Edit Bones</button>
+    <button id="preview">▶ Preview</button>
+    <button id="stop">■ Stop</button>
+    <button id="export" class="export">Export GLB</button>
+  </header>
 
-        <button id="autoRig">Auto Rig</button>
-        <button id="advancedRig">Advanced Rig</button>
-        <button id="editBones">Edit Bones</button>
-        <button id="preview">Preview</button>
-        <button id="stop">Stop</button>
-        <button id="export" class="accent">Export GLB</button>
-    </div>
-</header>
+  <main class="workspace">
 
-<main class="layout">
+    <aside class="panel left-panel">
+      <div class="panel-heading">SCENE EXPLORER</div>
 
-    <aside class="panel left">
-        <div class="heading">SCENE EXPLORER</div>
-
-        <div id="sceneTree" class="tree">
-            <div class="muted">Chưa có model</div>
+      <section class="section">
+        <div class="section-title">Scene</div>
+        <div id="sceneTree">
+          <div class="tree-item">📁 Empty Scene</div>
         </div>
+      </section>
 
-        <div class="heading">RIG TOOLS</div>
+      <div class="divider"></div>
+
+      <section class="section">
+        <div class="section-title">RIG TOOLS</div>
 
         <div class="tool-list">
-            <button data-bone="Spine">+ Spine</button>
-            <button data-bone="Neck">+ Neck</button>
-            <button data-bone="ArmPair">+ Arm Pair</button>
-            <button data-bone="LegPair">+ Leg Pair</button>
+          <button data-bone="Spine">＋ Add Spine</button>
+          <button data-bone="Neck">＋ Add Neck</button>
+          <button data-bone="ArmPair">＋ Add Arm</button>
+          <button data-bone="LegPair">＋ Add Leg</button>
         </div>
+      </section>
 
-        <p class="note">
-            Auto Rig hỗ trợ nhân vật dạng người.
-            Model đặc biệt cần chỉnh xương và trọng số thủ công.
-        </p>
+      <div class="divider"></div>
+
+      <section class="section">
+        <div class="section-title">INFORMATION</div>
+        <div class="info-text">Import a 3D model to begin.</div>
+      </section>
     </aside>
 
-    <section class="center">
-        <div class="viewport-head">
-            <b>3D VIEWPORT</b>
-            <span>Drag: Rotate · Scroll: Zoom</span>
-            <button id="camera">Reset Camera</button>
+    <section class="center-panel">
+      <div class="viewport" id="viewport">
+
+        <div class="welcome" id="welcome">
+          <div class="welcome-icon">🧊</div>
+          <h2>Auto Rigging Studio</h2>
+          <p>Import your 3D model to get started</p>
+          <span>GLB · GLTF · FBX · OBJ</span>
         </div>
 
-        <div id="viewport">
-            <div class="welcome" id="welcome">
-                Import 3D Model
-                <br>
-                <small>GLB / GLTF / FBX / OBJ</small>
-            </div>
+        <div class="viewport-tools">
+          <span>3D VIEWPORT</span>
+          <span>Perspective</span>
         </div>
 
         <div class="status" id="status">
-            Ready · Chưa có model
+          Ready - Import a model
         </div>
+
+      </div>
     </section>
 
-    <aside class="panel right">
-        <div class="heading">RIG SETTINGS</div>
+    <aside class="panel right-panel">
+      <div class="panel-heading">PROPERTIES</div>
 
-        <section class="props">
+      <section class="section">
+        <div class="section-title">Rig Settings</div>
 
-            <label>
-                Rig Preset
-                <select id="rigType">
-                    <option value="humanoid">Humanoid</option>
-                    <option value="simple">Simple Rig</option>
-                    <option value="film">Film Rig</option>
-                </select>
-            </label>
+        <div class="control">
+          <label for="rigType">Rig Type</label>
+          <select id="rigType">
+            <option value="basic">Basic Rig</option>
+            <option value="film">Film Rig</option>
+          </select>
+        </div>
 
-            <label>
-                Bone Density
-                <output id="densityOut">Medium</output>
-                <input id="density" type="range"
-                    min="1" max="3" value="2">
-            </label>
+        <div class="control">
+          <label for="density">Bone Density</label>
+          <input id="density" type="range" min="1" max="10" value="5">
+          <small id="densityOut">5</small>
+        </div>
 
-            <label class="check">
-                <input id="showBones" type="checkbox" checked>
-                Show Bones
-            </label>
+        <div class="control">
+          <label>
+            <input id="showBones" type="checkbox" checked>
+            Show Skeleton
+          </label>
+        </div>
 
-            <label class="check">
-                <input id="symmetry" type="checkbox" checked>
-                Symmetry
-            </label>
+        <div class="control">
+          <label>
+            <input id="symmetry" type="checkbox" checked>
+            Symmetry
+          </label>
+        </div>
+      </section>
 
-            <hr>
+      <div class="divider"></div>
 
-            <div class="heading sub">SELECTED BONE</div>
+      <section class="section">
+        <div class="section-title">Bone Editor</div>
 
-            <div id="boneEmpty" class="muted">
-                Chọn xương để chỉnh sửa.
-            </div>
+        <div id="boneEmpty" class="empty-message">
+          Select a bone in the 3D viewport to edit it.
+        </div>
 
-            <div id="boneProps" hidden>
+        <div id="boneProps" hidden>
+          <div class="control">
+            <label for="boneName">Bone Name</label>
+            <input id="boneName" type="text">
+          </div>
 
-                <label>
-                    Bone Name
-                    <input id="boneName" type="text">
-                </label>
+          <div class="section-title">Position</div>
 
-                <label>
-                    Position X
-                    <input id="boneX" type="number" step="0.01">
-                </label>
+          <div class="bone-grid">
+            <label>X<input id="boneX" type="number" step="0.01"></label>
+            <label>Y<input id="boneY" type="number" step="0.01"></label>
+            <label>Z<input id="boneZ" type="number" step="0.01"></label>
+          </div>
 
-                <label>
-                    Position Y
-                    <input id="boneY" type="number" step="0.01">
-                </label>
+          <div class="section-title rotation-title">Rotation (Degrees)</div>
 
-                <label>
-                    Position Z
-                    <input id="boneZ" type="number" step="0.01">
-                </label>
+          <div class="bone-grid">
+            <label>X<input id="rotX" type="number" step="1"></label>
+            <label>Y<input id="rotY" type="number" step="1"></label>
+            <label>Z<input id="rotZ" type="number" step="1"></label>
+          </div>
 
-                <label>
-                    Rotation X
-                    <input id="rotX" type="number" step="1">
-                </label>
+          <button id="applyBone" class="apply-button">
+            Apply Changes
+          </button>
+        </div>
+      </section>
 
-                <label>
-                    Rotation Y
-                    <input id="rotY" type="number" step="1">
-                </label>
+      <div class="divider"></div>
 
-                <label>
-                    Rotation Z
-                    <input id="rotZ" type="number" step="1">
-                </label>
+      <section class="section">
+        <div class="section-title">Animation Preview</div>
 
-                <button id="applyBone" class="primary full">
-                    Apply Bone Changes
-                </button>
-            </div>
+        <div class="control">
+          <label for="motion">Motion</label>
+          <select id="motion">
+            <option value="idle">Idle</option>
+            <option value="walk">Walk</option>
+            <option value="wave">Wave</option>
+          </select>
+        </div>
 
-            <hr>
-
-            <div class="heading sub">ANIMATION PREVIEW</div>
-
-            <label>
-                Motion
-                <select id="motion">
-                    <option value="walk">Walk Cycle</option>
-                    <option value="wave">Wave</option>
-                    <option value="idle">Idle</option>
-                </select>
-            </label>
-
-            <label>
-                Speed
-                <input id="speed" type="range"
-                    min="0.2" max="2" step="0.1" value="1">
-            </label>
-
-        </section>
+        <div class="control">
+          <label for="speed">Animation Speed</label>
+          <input id="speed" type="range" min="0.1" max="3" step="0.1" value="1">
+        </div>
+      </section>
     </aside>
 
-</main>
+  </main>
 
-<script type="module" src="app.js"></script>
-
+  <script type="module" src="app.js"></script>
 </body>
 </html>
