@@ -1,185 +1,66 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-
 const $ = id => document.getElementById(id);
-const video = $("sourceVideo"), canvas = $("processCanvas"), ctx = canvas.getContext("2d", {willReadFrequently:true});
-const viewport = $("viewport");
-let renderer, scene, camera, controls, plane, material, texture, raf = 0, objectUrl = null;
-let partCount = 1, effectCount = 0, recording = false;
-let stillImage = null, appearanceMode = "original";
-
-function status(message){ $("status").textContent = message; }
-function init3D(){
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0x151b26);
-  camera = new THREE.PerspectiveCamera(45, 1, .1, 100); camera.position.set(0,0,8);
-  renderer = new THREE.WebGLRenderer({antialias:true,alpha:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-  viewport.appendChild(renderer.domElement);
-  controls = new OrbitControls(camera,renderer.domElement); controls.enableDamping = true;
-  scene.add(new THREE.AmbientLight(0xffffff,2));
-  const grid = new THREE.GridHelper(10,10,0x45516a,0x30394a); grid.position.y=-2.2; scene.add(grid);
-  const geometry = new THREE.PlaneGeometry(4,3);
-  material = new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,side:THREE.DoubleSide});
-  plane = new THREE.Mesh(geometry,material); scene.add(plane);
-  resize(); animate();
+const viewport=$("viewport"), video=$("sourceVideo"), canvas=$("processCanvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
+let scene,camera,renderer,controls,raf=0,selected=null,parts=[],effects=[],effectTexture=null,videoTexture=null,mediaUrl=null,stillImage=null,processing=0,lastTime=0,particles=[],isPlaying=true;
+const raycaster=new THREE.Raycaster(), mouse=new THREE.Vector2();
+const defaultFx={rate:35,life:2,speed:3,spread:35,size:.35,transparency:.1,color:"#ff9a35",emission:1.5,drag:0,accel:-2,rotation:0,shape:"cone",direction:"up",enabled:true};
+function status(t){$("status").textContent=t}
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x151b26);
+ camera=new THREE.PerspectiveCamera(45,1,.1,500);camera.position.set(7,6,9);
+ renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));viewport.appendChild(renderer.domElement);
+ controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,1,0);
+ scene.add(new THREE.HemisphereLight(0xffffff,0x34394b,2));
+ const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(5,9,6);scene.add(light);
+ const grid=new THREE.GridHelper(20,20,0x65718a,0x30394a);scene.add(grid);
+ addPart(false);resize();new ResizeObserver(resize).observe(viewport);renderer.domElement.addEventListener("pointerdown",pickObject);animate();bind();
 }
-function resize(){if(!renderer)return;const w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/Math.max(h,1);camera.updateProjectionMatrix();}
-function animate(){raf=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);}
-new ResizeObserver(resize).observe(viewport);
-
-function hexRgb(hex){return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];}
-function processFrame(){
-  const source = stillImage || video;
-  const sourceWidth = stillImage ? stillImage.naturalWidth : video.videoWidth;
-  const sourceHeight = stillImage ? stillImage.naturalHeight : video.videoHeight;
-  if(!sourceWidth || !sourceHeight)return;
-  if(canvas.width!==sourceWidth||canvas.height!==sourceHeight){canvas.width=sourceWidth;canvas.height=sourceHeight;}
-  if(appearanceMode === "pixelated"){
-    const px = Math.max(2, Number($("pixelSize").value));
-    const sw = Math.max(1, Math.round(canvas.width / px));
-    const sh = Math.max(1, Math.round(canvas.height / px));
-    const tiny = document.createElement("canvas");
-    tiny.width = sw; tiny.height = sh;
-    const tctx = tiny.getContext("2d");
-    tctx.imageSmoothingEnabled = true;
-    tctx.drawImage(source, 0, 0, sw, sh);
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(tiny,0,0,sw,sh,0,0,canvas.width,canvas.height);
-    ctx.imageSmoothingEnabled = true;
-  } else {
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(source,0,0,canvas.width,canvas.height);
-  }
-  if($("keyMode").value==="chroma" && !stillImage){
-    const frame=ctx.getImageData(0,0,canvas.width,canvas.height), d=frame.data, key=hexRgb($("keyColor").value);
-    const tolerance=+$("tolerance").value, softness=Math.max(1,+$("softness").value), spill=+$("spill").value/100;
-    for(let i=0;i<d.length;i+=4){
-      const dr=d[i]-key[0],dg=d[i+1]-key[1],db=d[i+2]-key[2];
-      const dist=Math.sqrt(dr*dr+dg*dg+db*db);
-      const alpha=Math.max(0,Math.min(1,(dist-tolerance)/softness));
-      d[i+3]=Math.round(d[i+3]*alpha);
-      if(alpha<1 && spill>0){const k=Math.max(0,Math.min(1,spill*(1-alpha)));d[i]=Math.round(d[i]*(1-k)+key[0]*k);d[i+1]=Math.round(d[i+1]*(1-k)+key[1]*k);d[i+2]=Math.round(d[i+2]*(1-k)+key[2]*k);}
-    }
-    ctx.putImageData(frame,0,0);
-  }
-  if(texture){texture.needsUpdate=true;}
+function resize(){if(!renderer)return;let w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/Math.max(h,1);camera.updateProjectionMatrix()}
+function animate(now=0){raf=requestAnimationFrame(animate);let dt=Math.min((now-lastTime)/1000,.05)||0;lastTime=now;if(isPlaying)updateEffects(dt);controls.update();renderer.render(scene,camera)}
+function addPart(select=true){
+ const n=parts.length+1,mesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial({color:0x8b91a5,roughness:.65,metalness:.05}));
+ mesh.name="Part";mesh.userData.kind="part";mesh.position.set((n-1)%3*2,1,Math.floor((n-1)/3)*2);scene.add(mesh);parts.push(mesh);if(select)selectObject(mesh);refreshTree();status("Đã tạo Part "+n);return mesh;
 }
-function startProcessing(){cancelAnimationFrame(window.processLoop);const loop=()=>{processFrame();window.processLoop=requestAnimationFrame(loop)};loop();}
-function loadVideo(file){
-  if(!file)return;
-  if(objectUrl)URL.revokeObjectURL(objectUrl);
-  objectUrl=URL.createObjectURL(file);video.src=objectUrl;video.load();
-  video.onloadedmetadata=()=>{
-    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
-    if(texture)texture.dispose();
-    texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;
-    material.map=texture;material.needsUpdate=true;
-    const aspect=video.videoWidth/video.videoHeight;
-    plane.geometry.dispose();plane.geometry=new THREE.PlaneGeometry(4,4/aspect);
-    $("emptyState").style.display="none";$("timeReadout").textContent=`00:00 / ${formatTime(video.duration)}`;
-    video.play().catch(()=>{});startProcessing();status(`Loaded ${file.name} · ${video.videoWidth}×${video.videoHeight}`);
-  };
-  video.onerror=()=>status("Không đọc được video. Hãy thử MP4 (H.264) hoặc WebM.");
+function addEffect(parent=selected?.userData.kind==="part"?selected:parts[0],preset=null){
+ if(!parent){status("Hãy tạo hoặc chọn Part trước.");return}
+ const cfg={...defaultFx};if(preset)applyPreset(cfg,preset);
+ const holder=new THREE.Group();holder.name="ParticleEmitter";holder.userData={kind:"effect",config:cfg,parent};holder.position.copy(parent.position);scene.add(holder);
+ const geo=new THREE.BufferGeometry(),positions=new Float32Array(900*3);geo.setAttribute("position",new THREE.BufferAttribute(positions,3));
+ const mat=new THREE.PointsMaterial({color:cfg.color,size:cfg.size,transparent:true,opacity:1-cfg.transparency,depthWrite:false,sizeAttenuation:true,map:effectTexture,alphaTest:.01});
+ const points=new THREE.Points(geo,mat);holder.add(points);holder.userData.points=points;holder.userData.pool=Array.from({length:300},()=>({active:false,age:0,life:1,pos:new THREE.Vector3(),vel:new THREE.Vector3()}));effects.push(holder);selectObject(holder);refreshTree();status("Đã thêm ParticleEmitter vào "+parent.name);return holder;
 }
-
-function setAppearance(mode){
-  appearanceMode = mode;
-  $("modeOriginal").classList.toggle("active", mode === "original");
-  $("modePixel").classList.toggle("active", mode === "pixelated");
-  if(stillImage){ processFrame(); status(mode === "pixelated" ? "Image preview: pixelated" : "Image preview: original"); }
+function applyPreset(c,p){if(p==="Fire")Object.assign(c,{color:"#ff7426",rate:90,life:1.2,speed:3.8,size:.45,spread:28,accel:2,emission:3});if(p==="Smoke")Object.assign(c,{color:"#b9c4d2",rate:22,life:4,speed:1,size:.75,spread:55,accel:1,drag:1.5,transparency:.35});if(p==="Magic")Object.assign(c,{color:"#a77bff",rate:55,life:2.5,speed:2.5,size:.3,spread:100,emission:4});if(p==="Energy")Object.assign(c,{color:"#42dfff",rate:120,life:.8,speed:8,size:.16,spread:45,emission:4});if(p==="Spark")Object.assign(c,{color:"#ffe36b",rate:70,life:.7,speed:9,size:.1,spread:70,accel:-8});if(p==="Dust")Object.assign(c,{color:"#c6aa83",rate:18,life:5,speed:.6,size:.2,spread:150,drag:2,transparency:.4})}
+function spawn(e){let c=e.userData.config,pool=e.userData.pool,p=pool.find(x=>!x.active);if(!p)return;let a=(Math.random()-.5)*c.spread*Math.PI/180,dir=new THREE.Vector3(Math.sin(a),c.direction==="down"?-1:1,Math.cos(a));if(c.direction==="out")dir.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize();if(c.shape==="sphere")dir.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize();p.active=true;p.age=0;p.life=c.life*(.7+Math.random()*.6);p.pos.set((Math.random()-.5)*.12,0,(Math.random()-.5)*.12);p.vel.copy(dir).multiplyScalar(c.speed*(.7+Math.random()*.6));}
+function updateEffects(dt){for(const e of effects){if(!e.parent)continue;let c=e.userData.config;if(!c.enabled)continue;e.userData.acc=(e.userData.acc||0)+dt*c.rate;while(e.userData.acc>=1){spawn(e);e.userData.acc--}let arr=e.userData.points.geometry.attributes.position.array,i=0;for(const p of e.userData.pool){if(p.active){p.age+=dt;p.vel.y+=c.accel*dt;p.vel.multiplyScalar(Math.max(0,1-c.drag*dt));p.pos.addScaledVector(p.vel,dt);if(p.age>=p.life)p.active=false}arr[i++]=p.active?p.pos.x:0;arr[i++]=p.active?p.pos.y:0;arr[i++]=p.active?p.pos.z:0;}e.userData.points.geometry.attributes.position.needsUpdate=true;e.userData.points.material.size=c.size;e.userData.points.material.opacity=1-c.transparency;e.userData.points.material.color.set(c.color);e.userData.points.material.map=effectTexture;e.userData.points.material.needsUpdate=true;e.userData.points.rotation.y=THREE.MathUtils.degToRad(c.rotation)}}
+function selectObject(obj){selected=obj;refreshTree();syncProperties()}
+function pickObject(ev){const r=renderer.domElement.getBoundingClientRect();mouse.x=((ev.clientX-r.left)/r.width)*2-1;mouse.y=-((ev.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(mouse,camera);const hits=raycaster.intersectObjects([...parts,...effects],true);if(hits.length){let o=hits[0].object;while(o.parent&&!o.userData.kind)o=o.parent;if(o.userData.kind)selectObject(o)}}
+function refreshTree(){const root=$("sceneTree");root.innerHTML="";const row=(o,label,kind)=>{let b=document.createElement("button");b.className="tree-row"+(selected===o?" selected":"");b.textContent=(kind==="part"?"▣ ":"✧ ")+label;b.onclick=()=>selectObject(o);root.appendChild(b)};parts.forEach(p=>{row(p,p.name,"part");effects.filter(e=>e.userData.parent===p).forEach(e=>row(e,e.name,"effect"))})}
+function syncProperties(){const part=selected?.userData.kind==="part",fx=selected?.userData.kind==="effect";$("selectedLabel").textContent=selected?(part?"Part":"ParticleEmitter"):"None";$("noSelection").hidden=!!selected;$("partProps").hidden=!part;$("effectProps").hidden=!fx;if(part){$("partName").value=selected.name;$("posX").value=selected.position.x;$("posY").value=selected.position.y;$("posZ").value=selected.position.z;$("sizeX").value=selected.scale.x*2;$("sizeY").value=selected.scale.y*2;$("sizeZ").value=selected.scale.z*2;$("partColor").value="#"+selected.material.color.getHexString();$("partAlpha").value=(1-selected.material.opacity)*100}if(fx){$("effectName").value=selected.name;const c=selected.userData.config;for(const [id,key] of Object.entries({fxRate:"rate",fxLife:"life",fxSpeed:"speed",fxSpread:"spread",fxSize:"size",fxTransparency:"transparency",fxColor:"color",fxEmission:"emission",fxDrag:"drag",fxAccel:"accel",fxRotation:"rotation",fxShape:"shape",fxDirection:"direction"}))$(id).value=c[key];$("fxEnabled").value=String(c.enabled);$("texturePreview").textContent=effectTexture?"Texture loaded":"No texture selected";updateOutputs()}}
+function updateOutputs(){for(const [id,out,suffix] of [["fxRate","rateOut",""],["fxLife","lifeOut",""],["fxSpeed","speedOut",""],["fxSpread","spreadOut","°"],["fxSize","sizeOut",""],["fxTransparency","transOut",""],["fxEmission","emitOut",""],["fxDrag","dragOut",""],["fxAccel","accelOut",""],["fxRotation","rotOut","°"],["partAlpha","partAlphaOut",""]]){let el=$(id);if(el&&$(out))$(out).value=el.value+suffix}}
+function applyPart(){if(selected?.userData.kind!=="part")return;selected.name=$("partName").value||"Part";selected.position.set(+$("posX").value,+$("posY").value,+$("posZ").value);selected.scale.set(Math.max(.05,+$("sizeX").value/2),Math.max(.05,+$("sizeY").value/2),Math.max(.05,+$("sizeZ").value/2));selected.material.color.set($("partColor").value);let mode=$("partMaterial").value;selected.material.wireframe=mode==="wire";selected.material.emissive.set(mode==="emissive"?$("partColor").value:"#000000");selected.material.transparent=true;selected.material.opacity=1-(+$("partAlpha").value/100);refreshTree();updateOutputs()}
+function applyFx(){if(selected?.userData.kind!=="effect")return;let c=selected.userData.config;selected.name=$("effectName").value||"ParticleEmitter";for(const [id,key] of Object.entries({fxRate:"rate",fxLife:"life",fxSpeed:"speed",fxSpread:"spread",fxSize:"size",fxTransparency:"transparency",fxColor:"color",fxEmission:"emission",fxDrag:"drag",fxAccel:"accel",fxRotation:"rotation",fxShape:"shape",fxDirection:"direction"})){let v=$(id).value;c[key]=["shape","direction","color"].includes(key)?v:Number(v)}c.enabled=$("fxEnabled").value==="true";refreshTree();updateOutputs()}
+function bind(){
+ $("addPart").onclick=()=>addPart();$("addEffect").onclick=()=>addEffect();$("importImage").onclick=()=>$("imageInput").click();$("importVideo").onclick=()=>$("videoInput").click();
+ $("imageInput").onchange=e=>{let f=e.target.files[0];if(f)loadEffectImage(f)};
+ $("effectImageBtn").onclick=()=>$("imageInput").click();$("clearEffectImage").onclick=()=>{effectTexture?.dispose();effectTexture=null;status("Đã bỏ texture Effect")};
+ $("videoInput").onchange=e=>{if(e.target.files[0])loadVideo(e.target.files[0])};
+ document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>addEffect(undefined,b.dataset.preset));
+ ["partName","posX","posY","posZ","sizeX","sizeY","sizeZ","partColor","partMaterial","partAlpha"].forEach(id=>$(id).addEventListener("input",applyPart));
+ ["effectName","fxRate","fxLife","fxSpeed","fxSpread","fxSize","fxTransparency","fxColor","fxEmission","fxDrag","fxAccel","fxRotation","fxShape","fxDirection","fxEnabled"].forEach(id=>$(id).addEventListener("input",applyFx));
+ ["fxRate","fxLife","fxSpeed","fxSpread","fxSize","fxTransparency","fxEmission","fxDrag","fxAccel","fxRotation","partAlpha"].forEach(id=>$(id).addEventListener("input",updateOutputs));
+ $("removeEffect").onclick=()=>{if(selected?.userData.kind!=="effect")return;scene.remove(selected);effects=effects.filter(e=>e!==selected);selected=null;refreshTree();syncProperties();status("Effect deleted")};
+ $("effectReset").onclick=()=>{if(selected?.userData.kind==="effect"){selected.userData.config={...defaultFx};syncProperties();status("Effect settings reset")}};
+ $("playBtn").onclick=()=>{isPlaying=true;video.play().catch(()=>{});status("Preview playing")};$("stopBtn").onclick=()=>{isPlaying=false;video.pause();status("Preview stopped")};
+ $("resetCamera").onclick=()=>{camera.position.set(7,6,9);controls.target.set(0,1,0);controls.update()};
+ $("keyMode").onchange=processVideoFrame;["keyColor","tolerance","softness","spill"].forEach(id=>$(id).oninput=()=>{let out=$(id+"Out");if(out)out.value=$(id).value;processVideoFrame()});
+ video.ontimeupdate=()=>{if(video.duration){$("scrubber").value=video.currentTime/video.duration*1000;$("timeReadout").textContent=`${fmt(video.currentTime)} / ${fmt(video.duration)}`}};
+ $("scrubber").oninput=e=>{if(video.duration)video.currentTime=Number(e.target.value)/1000*video.duration};
+ $("exportPng").onclick=exportSequence;
 }
-function loadImage(file){
-  if(!file)return;
-  const img = new Image();
-  const url = URL.createObjectURL(file);
-  img.onload = () => {
-    stillImage = img;
-    video.pause();
-    if(texture)texture.dispose();
-    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-    processFrame();
-    texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    material.map = texture; material.needsUpdate = true;
-    const aspect = img.naturalWidth / img.naturalHeight;
-    plane.geometry.dispose(); plane.geometry = new THREE.PlaneGeometry(4,4/aspect);
-    $("emptyState").style.display = "none";
-    status(`Loaded image ${file.name} · ${img.naturalWidth}×${img.naturalHeight}`);
-    URL.revokeObjectURL(url);
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); status("Could not load this image."); };
-  img.src = url;
-}
-
-function formatTime(s){if(!isFinite(s))return"00:00";return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(Math.floor(s%60)).padStart(2,"0")}`;}
-function download(blob,name){const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);}
-function canvasBlob(type="image/png"){return new Promise(resolve=>canvas.toBlob(resolve,type));}
-
-$("importVideo").onclick=()=>$("videoInput").click();
-$("videoInput").onchange=e=>{stillImage=null;loadVideo(e.target.files[0]);};
-$("importImage").onclick=()=>$("imageInput").click();
-$("imageInput").onchange=e=>loadImage(e.target.files[0]);
-$("modeOriginal").onclick=()=>setAppearance("original");
-$("modePixel").onclick=()=>setAppearance("pixelated");
-$("pixelSize").oninput=()=>{$("pixelOut").value=$("pixelSize").value;if(stillImage)processFrame();};
-$("exportImage").onclick=async()=>{
-  if(!stillImage && !video.videoWidth){status("Import an image or video frame first.");return;}
-  if(!stillImage)processFrame();
-  const blob=await canvasBlob("image/png");
-  if(blob)download(blob,appearanceMode==="pixelated"?"vfx_pixelated.png":"vfx_original.png");
-  status("PNG image exported with transparency where present.");
-};
-$("playBtn").onclick=()=>video.play();
-$("stopBtn").onclick=()=>video.pause();
-$("resetCamera").onclick=()=>{camera.position.set(0,0,8);controls.target.set(0,0,0);controls.update();};
-$("keyMode").onchange=()=>status("Keying mode updated");
-for(const id of ["keyColor","tolerance","softness","spill"]){$(id).oninput=()=>{const out=$(id+"Out");if(out)out.value=$(id).value;};}
-$("partWidth").onchange=()=>{plane.scale.x=Number($("partWidth").value)/4;};
-$("partHeight").onchange=()=>{plane.scale.y=Number($("partHeight").value)/3;};
-$("opacity").oninput=()=>{material.opacity=Number($("opacity").value)/100;};
-$("addPart").onclick=()=>{partCount++;const p=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({color:0x8877ff,wireframe:true}));p.position.set((partCount%3)-1,0,-partCount*.15);scene.add(p);status(`Added Part ${partCount}`);};
-$("addEffect").onclick=()=>{effectCount++;const g=new THREE.BufferGeometry();const pts=[];for(let i=0;i<160;i++)pts.push((Math.random()-.5)*2,(Math.random()-.5)*2,Math.random()*.5);g.setAttribute("position",new THREE.Float32BufferAttribute(pts,3));const p=new THREE.Points(g,new THREE.PointsMaterial({color:0x9b8cff,size:.045,transparent:true,opacity:.8}));p.name="Effect "+effectCount;scene.add(p);status(`Added sample particle effect ${effectCount}`);};
-document.querySelectorAll(".library-item").forEach(b=>b.onclick=()=>{status(`${b.dataset.preset} preset selected · add your video/texture to customize`);});
-video.ontimeupdate=()=>{if(video.duration){$("scrubber").value=video.currentTime/video.duration*1000;$("timeReadout").textContent=`${formatTime(video.currentTime)} / ${formatTime(video.duration)}`;}};
-$("scrubber").oninput=e=>{if(video.duration)video.currentTime=Number(e.target.value)/1000*video.duration;};
-
-$("exportPng").onclick=async()=>{
-  if(!video.src){status("Import a video first.");return;}
-  const fps=Number($("fps").value),scale=Number($("scale").value),oldTime=video.currentTime,wasPaused=video.paused;
-  const w=Math.max(1,Math.round(video.videoWidth*scale)),h=Math.max(1,Math.round(video.videoHeight*scale));
-  const out=document.createElement("canvas");out.width=w;out.height=h;const octx=out.getContext("2d");
-  const frames=Math.ceil(video.duration*fps);
-  if(frames>1800&&!confirm(`This will export ${frames} PNG frames. Continue?`))return;
-  status(`Exporting ${frames} PNG frames… Keep this tab open.`);
-  const zipParts=[];let index=0;
-  for(let t=0;t<video.duration;t+=1/fps){
-    video.currentTime=t;
-    await new Promise(resolve=>{const done=()=>{video.removeEventListener("seeked",done);resolve();};video.addEventListener("seeked",done,{once:true});});
-    processFrame();octx.clearRect(0,0,w,h);octx.drawImage(canvas,0,0,w,h);
-    const blob=await new Promise(r=>out.toBlob(r,"image/png"));
-    zipParts.push({name:`frame_${String(index).padStart(5,"0")}.png`,blob});index++;
-    if(index%30===0)status(`Exporting PNG ${index}/${frames}…`);
-  }
-  video.currentTime=oldTime;if(!wasPaused)video.play();
-  if(!window.JSZip){status("ZIP library did not load. Refresh the page and try again.");return;}
-  const zip=new window.JSZip();
-  zipParts.forEach(frame=>zip.file(frame.name,frame.blob));
-  const archive=await zip.generateAsync({type:"blob"});
-  download(archive,"vfx_png_sequence.zip");
-  status(`Finished ${zipParts.length} PNG frames. ZIP downloaded; extract it before importing into Blender.`);
-};
-$("exportWebm").onclick=async()=>{
-  if(!video.src){status("Import a video first.");return;}
-  if(!("MediaRecorder" in window)||!canvas.captureStream){status("This browser does not support canvas video recording.");return;}
-  const stream=canvas.captureStream(Number($("fps").value));
-  let mime="video/webm;codecs=vp9";
-  if(!MediaRecorder.isTypeSupported(mime))mime="video/webm";
-  if(!MediaRecorder.isTypeSupported(mime)){status("WebM recording is not supported in this browser.");return;}
-  const chunks=[];const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8000000});
-  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  recorder.onstop=()=>{download(new Blob(chunks,{type:"video/webm"}),"vfx_alpha.webm");stream.getTracks().forEach(t=>t.stop());status("WebM exported. Verify transparency in Blender; alpha support depends on browser encoder.");};
-  video.currentTime=0;video.play();recorder.start();status("Recording processed video…");
-  video.onended=()=>{if(recorder.state!=="inactive")recorder.stop();video.onended=null;};
-};
-init3D();
+function loadEffectImage(file){let url=URL.createObjectURL(file),img=new Image();img.onload=()=>{effectTexture?.dispose();effectTexture=new THREE.Texture(img);effectTexture.colorSpace=THREE.SRGBColorSpace;effectTexture.needsUpdate=true;effects.forEach(e=>{e.userData.points.material.map=effectTexture;e.userData.points.material.needsUpdate=true});$("texturePreview").textContent=file.name;URL.revokeObjectURL(url);status("Đã gắn ảnh làm texture cho Effect")};img.onerror=()=>{URL.revokeObjectURL(url);status("Không đọc được ảnh")};img.src=url}
+function loadVideo(file){if(mediaUrl)URL.revokeObjectURL(mediaUrl);mediaUrl=URL.createObjectURL(file);video.src=mediaUrl;video.load();video.onloadedmetadata=()=>{canvas.width=video.videoWidth;canvas.height=video.videoHeight;processVideoFrame();videoTexture=new THREE.CanvasTexture(canvas);videoTexture.colorSpace=THREE.SRGBColorSpace;const mat=new THREE.MeshBasicMaterial({map:videoTexture,transparent:true,side:THREE.DoubleSide});const plane=new THREE.Mesh(new THREE.PlaneGeometry(4,4/(video.videoWidth/video.videoHeight)),mat);plane.name="Video Effect";plane.position.set(0,2,0);plane.userData.kind="video";scene.add(plane);if(selected?.userData.kind==="effect"){selected.userData.points.material.map=videoTexture;selected.userData.points.material.needsUpdate=true}video.play().catch(()=>{});status("Video loaded. Điều chỉnh Color Key ở bảng bên phải.");};video.onerror=()=>status("Không đọc được video. Thử MP4 H.264 hoặc WebM.");}
+function processVideoFrame(){if(!video.videoWidth)return;if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){canvas.width=video.videoWidth;canvas.height=video.videoHeight}ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(video,0,0,canvas.width,canvas.height);if($("keyMode").value==="chroma"){let im=ctx.getImageData(0,0,canvas.width,canvas.height),d=im.data,k=$("keyColor").value.match(/[a-f\d]{2}/gi).map(x=>parseInt(x,16)),tol=+$("tolerance").value,soft=Math.max(1,+$("softness").value),spill=+$("spill").value/100;for(let i=0;i<d.length;i+=4){let dist=Math.hypot(d[i]-k[0],d[i+1]-k[1],d[i+2]-k[2]),a=Math.max(0,Math.min(1,(dist-tol)/soft));d[i+3]=Math.round(d[i+3]*a);if(a<1){d[i]=Math.round(d[i]*(1-spill*(1-a))+k[0]*spill*(1-a));d[i+1]=Math.round(d[i+1]*(1-spill*(1-a))+k[1]*spill*(1-a));d[i+2]=Math.round(d[i+2]*(1-spill*(1-a))+k[2]*spill*(1-a))}}ctx.putImageData(im,0,0)}if(videoTexture)videoTexture.needsUpdate=true}
+function fmt(s){return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(Math.floor(s%60)).padStart(2,"0")}`}
+async function exportSequence(){if(!video.src){status("Hãy import video trước.");return}if(!window.JSZip){status("Không tải được ZIP library. Refresh rồi thử lại.");return}let fps=+$("fps").value,old=video.currentTime,paused=video.paused,zip=new JSZip(),total=Math.ceil(video.duration*fps),i=0;status(`Đang render ${total} frame PNG...`);for(let t=0;t<video.duration;t+=1/fps){video.currentTime=t;await new Promise(resolve=>{let done=()=>{video.removeEventListener("seeked",done);resolve()};video.addEventListener("seeked",done,{once:true})});processVideoFrame();let blob=await new Promise(r=>canvas.toBlob(r,"image/png"));zip.file(`frame_${String(i++).padStart(5,"0")}.png`,blob);if(i%20===0)status(`Rendering ${i}/${total}`)}video.currentTime=old;if(!paused)video.play();let blob=await zip.generateAsync({type:"blob"}),a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download="vfx_png_sequence.zip";a.click();URL.revokeObjectURL(url);status("Render hoàn tất. Giải nén ZIP rồi import chuỗi PNG vào Blender.");}
+init();

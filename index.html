@@ -1,106 +1,87 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>VFX Studio</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script type="importmap">
-    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
-  </script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VFX Studio</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark">✦</span> VFX <b>STUDIO</b></div>
+  <div class="brand"><span>✦</span> VFX <b>STUDIO</b></div>
   <div class="top-actions">
-    <button id="importVideo" class="btn">＋ Import Video</button>
-    <button id="importImage" class="btn">＋ Import Image</button>
-    <button id="addPart" class="btn">＋ Part</button>
-    <button id="addEffect" class="btn primary">✧ Add Effect</button>
-    <button id="exportPng" class="btn">Export PNG Sequence</button>
-    <button id="exportWebm" class="btn accent">Export WebM Alpha</button>
-    <input id="videoInput" type="file" accept="video/*" hidden>
+    <button id="addPart">＋ Add Part</button><button id="addEffect" class="primary">✧ Add Effect</button>
+    <button id="importImage">＋ Add Image</button><button id="importVideo">＋ Add Video</button>
+    <button id="exportPng" class="accent">Export PNG Sequence</button>
     <input id="imageInput" type="file" accept="image/*" hidden>
+    <input id="videoInput" type="file" accept="video/*" hidden>
   </div>
 </header>
-<main class="workspace">
-  <aside class="panel explorer">
-    <div class="panel-head">EXPLORER <span>⋯</span></div>
-    <div class="tree">
-      <div class="tree-row selected" data-node="scene">▾　Scene</div>
-      <div class="tree-row indent" data-node="part">▣　Part</div>
-      <div class="tree-row indent deeper" data-node="effect">✧　Effect</div>
-      <div class="tree-row indent deeper" data-node="video">▧　Video Texture</div>
-    </div>
-    <div class="panel-head section-head">EFFECT LIBRARY</div>
-    <div class="library-grid">
-      <button class="library-item" data-preset="Fire">🔥<small>Fire</small></button>
-      <button class="library-item" data-preset="Smoke">☁️<small>Smoke</small></button>
-      <button class="library-item" data-preset="Magic">✨<small>Magic</small></button>
-      <button class="library-item" data-preset="Energy">⚡<small>Energy</small></button>
-    </div>
-    <div class="hint">Import video to key out a flat background, preview it on the plane, then export.</div>
-  </aside>
-
-  <section class="viewport-wrap">
-    <div class="viewport-toolbar">
-      <span>3D VIEWPORT</span>
-      <div class="toolbar-right">
-        <button id="playBtn" class="mini">▶ Play</button>
-        <button id="stopBtn" class="mini">■ Stop</button>
-        <button id="resetCamera" class="mini">◎ Camera</button>
-      </div>
-    </div>
-    <div id="viewport">
-      <div id="emptyState"><div class="empty-icon">▧</div><b>Import a video to begin</b><span>MP4, WebM or MOV (browser support varies)</span></div>
-    </div>
-    <div class="timeline">
-      <div class="timeline-title"><span>TIMELINE</span><span id="timeReadout">00:00 / 00:00</span></div>
-      <input id="scrubber" type="range" min="0" max="1000" value="0">
-    </div>
+<main class="layout">
+ <aside class="panel left">
+  <div class="panel-title">EXPLORER <span>SCENE</span></div>
+  <div id="sceneTree" class="tree"></div>
+  <div class="panel-title library-title">EFFECT PRESETS</div>
+  <div class="presets">
+   <button data-preset="Fire">🔥<small>Fire</small></button><button data-preset="Smoke">☁️<small>Smoke</small></button>
+   <button data-preset="Magic">✨<small>Magic</small></button><button data-preset="Energy">⚡<small>Energy</small></button>
+   <button data-preset="Spark">✴️<small>Spark</small></button><button data-preset="Dust">◌<small>Dust</small></button>
+  </div>
+  <p class="hint">Chọn Part hoặc Effect trong Explorer để chỉnh thông số ở bảng bên phải.</p>
+ </aside>
+ <section class="center">
+  <div class="viewport-head"><b>3D VIEWPORT</b><div><button id="playBtn">▶ Play</button><button id="stopBtn">■ Stop</button><button id="resetCamera">◎ Camera</button></div></div>
+  <div id="viewport"><div id="emptyState">VFX Studio · kéo chuột để xoay camera · cuộn để zoom</div></div>
+  <div class="timeline"><div><b>TIMELINE</b><span id="timeReadout">00:00 / 00:00</span></div><input id="scrubber" type="range" min="0" max="1000" value="0"></div>
+  <div id="status">Ready</div>
+ </section>
+ <aside class="panel right">
+  <div class="panel-title">PROPERTIES <span id="selectedLabel">Part</span></div>
+  <div id="noSelection" class="hint">Chọn một đối tượng trong Explorer hoặc khung 3D.</div>
+  <section id="partProps" class="prop-section">
+   <h3>PART</h3>
+   <label>Name<input id="partName" type="text" value="Part"></label>
+   <div class="triple"><label>Position X<input id="posX" type="number" step=".1" value="0"></label><label>Y<input id="posY" type="number" step=".1" value="0"></label><label>Z<input id="posZ" type="number" step=".1" value="0"></label></div>
+   <div class="triple"><label>Size X<input id="sizeX" type="number" step=".1" min=".1" value="2"></label><label>Y<input id="sizeY" type="number" step=".1" min=".1" value="2"></label><label>Z<input id="sizeZ" type="number" step=".1" min=".1" value="2"></label></div>
+   <label>Color<input id="partColor" type="color" value="#8b91a5"></label>
+   <label>Material<select id="partMaterial"><option value="standard">SmoothPlastic</option><option value="wire">Wireframe</option><option value="emissive">Neon</option></select></label>
+   <label>Transparency <output id="partAlphaOut">0</output><input id="partAlpha" type="range" min="0" max="100" value="0"></label>
   </section>
-
-  <aside class="panel properties">
-    <div class="panel-head">PROPERTIES <span id="selectedLabel">Scene</span></div>
-    <section class="prop-section">
-      <h3>MEDIA / KEYING</h3>
-      <label class="file-drop" for="videoInput">＋ Choose video file</label>
-      <label class="file-drop image-drop" for="imageInput">＋ Choose image file</label>
-      <div class="field">
-        <label>Image appearance</label>
-        <div class="mode-buttons">
-          <button id="modeOriginal" class="mode-btn active" type="button">Original</button>
-          <button id="modePixel" class="mode-btn" type="button">Pixelated</button>
-        </div>
-      </div>
-      <div class="field"><label>Pixel size <output id="pixelOut">8</output></label><input id="pixelSize" type="range" min="2" max="48" value="8"></div>
-      <div class="field"><button id="exportImage" class="btn export-image" type="button">↓ Export PNG Image</button></div>
-      <div class="field"><label>Background removal mode</label>
-        <select id="keyMode"><option value="chroma">Color key (green/blue screen)</option><option value="none">Keep original video</option></select>
-      </div>
-      <div class="field"><label>Key color</label><input id="keyColor" type="color" value="#00ff00"></div>
-      <div class="field"><label>Tolerance <output id="tolOut">75</output></label><input id="tolerance" type="range" min="0" max="220" value="75"></div>
-      <div class="field"><label>Edge softness <output id="softOut">35</output></label><input id="softness" type="range" min="0" max="150" value="35"></div>
-      <div class="field"><label>Spill reduction <output id="spillOut">25</output></label><input id="spill" type="range" min="0" max="100" value="25"></div>
-    </section>
-    <section class="prop-section">
-      <h3>PART</h3>
-      <div class="field"><label>Width</label><input id="partWidth" type="number" value="4" min="0.1" step="0.1"></div>
-      <div class="field"><label>Height</label><input id="partHeight" type="number" value="3" min="0.1" step="0.1"></div>
-      <div class="field"><label>Opacity</label><input id="opacity" type="range" min="0" max="100" value="100"></div>
-    </section>
-    <section class="prop-section">
-      <h3>EXPORT</h3>
-      <p class="small-note">PNG sequence is the dependable Blender workflow: one image sequence, no manual keyframes. WebM alpha depends on browser encoder support.</p>
-      <div class="field"><label>PNG frame rate</label><select id="fps"><option>24</option><option selected>30</option><option>60</option></select></div>
-      <div class="field"><label>Output scale</label><select id="scale"><option value="1">100% — Original</option><option value="0.5">50%</option><option value="0.25">25%</option></select></div>
-    </section>
-  </aside>
+  <section id="effectProps" class="prop-section" hidden>
+   <h3>PARTICLE EMITTER</h3>
+   <label>Name<input id="effectName" type="text" value="ParticleEmitter"></label>
+   <label>Texture <span class="inline"><button id="effectImageBtn">＋ Add Image</button><button id="clearEffectImage">Clear</button></span></label>
+   <div id="texturePreview">No texture selected</div>
+   <label>Enabled<select id="fxEnabled"><option value="true">true</option><option value="false">false</option></select></label>
+   <label>Rate <output id="rateOut">35</output><input id="fxRate" type="range" min="0" max="300" value="35"></label>
+   <label>Lifetime <output id="lifeOut">2.0</output><input id="fxLife" type="range" min=".1" max="10" step=".1" value="2"></label>
+   <label>Speed <output id="speedOut">3</output><input id="fxSpeed" type="range" min="0" max="30" step=".1" value="3"></label>
+   <label>Spread angle <output id="spreadOut">35°</output><input id="fxSpread" type="range" min="0" max="180" value="35"></label>
+   <label>Size <output id="sizeOut">0.35</output><input id="fxSize" type="range" min=".02" max="2" step=".01" value=".35"></label>
+   <label>Transparency <output id="transOut">0.1</output><input id="fxTransparency" type="range" min="0" max="1" step=".01" value=".1"></label>
+   <label>Color<input id="fxColor" type="color" value="#ff9a35"></label>
+   <label>Emission <output id="emitOut">1.5</output><input id="fxEmission" type="range" min="0" max="5" step=".1" value="1.5"></label>
+   <label>Drag <output id="dragOut">0</output><input id="fxDrag" type="range" min="0" max="10" step=".1" value="0"></label>
+   <label>Acceleration Y <output id="accelOut">-2</output><input id="fxAccel" type="range" min="-20" max="20" step=".5" value="-2"></label>
+   <label>Rotation <output id="rotOut">0°</output><input id="fxRotation" type="range" min="-180" max="180" value="0"></label>
+   <label>Shape<select id="fxShape"><option value="cone">Cone</option><option value="sphere">Sphere</option><option value="box">Box</option></select></label>
+   <label>Direction<select id="fxDirection"><option value="up">Up</option><option value="down">Down</option><option value="out">Outward</option></select></label>
+   <div class="button-row"><button id="removeEffect" class="danger">Delete Effect</button><button id="effectReset">Reset</button></div>
+  </section>
+  <section class="prop-section media-section">
+   <h3>VIDEO / BACKGROUND KEY</h3>
+   <label class="file-button" for="videoInput">＋ Import video footage</label>
+   <label>Background mode<select id="keyMode"><option value="chroma">Color key (green/blue)</option><option value="none">Keep original</option></select></label>
+   <label>Key color<input id="keyColor" type="color" value="#00ff00"></label>
+   <label>Tolerance <output id="tolOut">75</output><input id="tolerance" type="range" min="0" max="220" value="75"></label>
+   <label>Edge softness <output id="softOut">35</output><input id="softness" type="range" min="1" max="150" value="35"></label>
+   <label>Spill reduction <output id="spillOut">25</output><input id="spill" type="range" min="0" max="100" value="25"></label>
+   <label>Export FPS<select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+   <p class="hint">Video được xử lý bằng color key cho nền màu tương đối đồng nhất. Không phải AI tách nền mọi cảnh.</p>
+  </section>
+ </aside>
 </main>
-<video id="sourceVideo" playsinline muted loop></video>
-<canvas id="processCanvas" hidden></canvas>
-<div id="status" class="status">Ready · Import a video to start</div>
+<video id="sourceVideo" playsinline muted loop></video><canvas id="processCanvas" hidden></canvas>
 <script type="module" src="app.js"></script>
-</body>
-</html>
+</body></html>
